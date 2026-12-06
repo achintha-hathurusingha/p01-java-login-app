@@ -13,6 +13,6 @@ class LoginAppApplicationTests {
 
     @Test
     void calculationTest() {
-        assertEquals(10, 5 + 3);
+        assertEquals(8, 5 + 3);
     }
 }
