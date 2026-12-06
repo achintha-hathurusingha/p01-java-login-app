@@ -1,0 +1,23 @@
+stages:
+  - test
+
+default:
+  tags:
+    - devops-runner-01
+
+hello-world:
+  stage: test
+  image: maven:3.9-eclipse-temurin-11
+
+  script:
+    - echo "Hello from University DevOps Lab"
+    - hostname
+    - whoami
+    - cat /etc/os-release
+    - java -version
+    - mvn -version
+    - nproc
+    - free -h
+    - cat /sys/fs/cgroup/cpu.max
+    - cat /sys/fs/cgroup/memory.max
+    - sleep 30
