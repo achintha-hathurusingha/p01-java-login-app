@@ -1,0 +1,22 @@
+# Maven / Java build artifacts
+target/
+!.mvn/wrapper/maven-wrapper.jar
+*.war
+*.jar
+*.ear
+*.class
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local secrets & configs (never commit!)
+.env
+.env.*
+settings.xml
+application-local.properties
+*.pem
+*.key
