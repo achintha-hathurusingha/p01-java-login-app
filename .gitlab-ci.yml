@@ -23,12 +23,19 @@ build-java:
     - mvn --version
     - mvn -B -s .mvn/ci-settings.xml clean verify
     - ls -lh target/*.war
+    - ls -lh target/site/jacoco/
 
   artifacts:
     name: "java-login-app-$CI_COMMIT_SHORT_SHA"
+    when: always
+
     paths:
       - target/*.war
+      - target/site/jacoco/
+      - target/surefire-reports/
+
     reports:
       junit:
         - target/surefire-reports/TEST-*.xml
+
     expire_in: 7 days
