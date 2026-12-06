@@ -1,23 +1,34 @@
 stages:
-  - test
+  - build
 
 default:
+  image: maven:3.9-eclipse-temurin-11
   tags:
     - devops-runner-01
 
-hello-world:
-  stage: test
-  image: maven:3.9-eclipse-temurin-11
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+
+cache:
+  key:
+    files:
+      - pom.xml
+  paths:
+    - .m2/repository/
+
+build-java:
+  stage: build
 
   script:
-    - echo "Hello from University DevOps Lab"
-    - hostname
-    - whoami
-    - cat /etc/os-release
-    - java -version
-    - mvn -version
-    - nproc
-    - free -h
-    - cat /sys/fs/cgroup/cpu.max
-    - cat /sys/fs/cgroup/memory.max
-    - sleep 30
+    - mvn --version
+    - mvn -B -s .mvn/ci-settings.xml clean verify
+    - ls -lh target/*.war
+
+  artifacts:
+    name: "java-login-app-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - target/*.war
+    reports:
+      junit:
+        - target/surefire-reports/TEST-*.xml
+    expire_in: 7 days
