@@ -10,7 +10,7 @@
             <protocol>http</protocol>
             <host>cache.mrt.ac.lk</host>
             <port>3128</port>
-            <nonProxyHosts>localhost|127.0.0.1|10.8.158.61</nonProxyHosts>
+            <nonProxyHosts>localhost|127.0.0.1|10.8.158.61|172.17.0.1</nonProxyHosts>
         </proxy>
     </proxies>
 

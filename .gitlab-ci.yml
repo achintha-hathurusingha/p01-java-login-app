@@ -1,5 +1,6 @@
 stages:
   - build
+  - analyze
 
 default:
   image: maven:3.9-eclipse-temurin-11
@@ -23,7 +24,7 @@ build-java:
     - mvn --version
     - mvn -B -s .mvn/ci-settings.xml clean verify
     - ls -lh target/*.war
-    - ls -lh target/site/jacoco/
+    - test -s target/site/jacoco/jacoco.xml
 
   artifacts:
     name: "java-login-app-$CI_COMMIT_SHORT_SHA"
@@ -31,6 +32,8 @@ build-java:
 
     paths:
       - target/*.war
+      - target/classes/
+      - target/test-classes/
       - target/site/jacoco/
       - target/surefire-reports/
 
@@ -39,3 +42,31 @@ build-java:
         - target/surefire-reports/TEST-*.xml
 
     expire_in: 7 days
+
+sonarqube-analysis:
+  stage: analyze
+
+  needs:
+    - job: build-java
+      artifacts: true
+
+  variables:
+    GIT_DEPTH: "0"
+    SONAR_USER_HOME: "$CI_PROJECT_DIR/.sonar"
+
+  script:
+    - test -n "$SONAR_TOKEN"
+    - test -n "$SONAR_HOST_URL"
+    - curl --noproxy '*' -fsS "$SONAR_HOST_URL/api/system/status"
+    - >
+      mvn -B -s .mvn/ci-settings.xml
+      org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
+      -Dsonar.projectKey=java-login-app
+      -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+      -Dsonar.qualitygate.wait=true
+      -Dsonar.qualitygate.timeout=300
+
+  allow_failure: false
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
