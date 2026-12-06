@@ -61,7 +61,7 @@ sonarqube-analysis:
     - >
       mvn -B -s .mvn/ci-settings.xml
       org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
-      -Dsonar.projectKey=java-login-app
+      -Dsonar.projectKey=Java-Login-App
       -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
       -Dsonar.qualitygate.wait=true
       -Dsonar.qualitygate.timeout=300
