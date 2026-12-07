@@ -1,0 +1,193 @@
+package com.devops.store;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+
+import com.devops.store.admin.AdminController;
+import com.devops.store.auth.AuthController;
+import com.devops.store.auth.AuthDtos;
+import com.devops.store.auth.AuthService;
+import com.devops.store.auth.Role;
+import com.devops.store.cart.CartController;
+import com.devops.store.cart.CartDtos;
+import com.devops.store.cart.CartService;
+import com.devops.store.catalog.CatalogController;
+import com.devops.store.catalog.CatalogDtos;
+import com.devops.store.catalog.CatalogService;
+import com.devops.store.common.GlobalExceptionHandler;
+import com.devops.store.order.OrderController;
+import com.devops.store.order.OrderDtos;
+import com.devops.store.order.OrderService;
+import com.devops.store.order.OrderStatus;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@ExtendWith(MockitoExtension.class)
+class ControllersUnitTest {
+
+    @Mock
+    private AuthService authService;
+    @Mock
+    private CatalogService catalogService;
+    @Mock
+    private CartService cartService;
+    @Mock
+    private OrderService orderService;
+
+    private MockMvc mvc(Object controller) {
+        return MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
+
+    @Test
+    void authControllerEndpoints() throws Exception {
+        MockMvc mockMvc = mvc(new AuthController(authService));
+        var profile = new AuthDtos.UserProfile(1L, "ada@devopsstore.local", "Ada", Role.CUSTOMER);
+        var authResp = new AuthDtos.AuthResponse("jwt-123", profile);
+
+        when(authService.register(any())).thenReturn(authResp);
+        when(authService.login(any())).thenReturn(authResp);
+        when(authService.currentUser("ada@devopsstore.local")).thenReturn(profile);
+
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Ada\",\"email\":\"ada@devopsstore.local\",\"password\":\"StrongPass123!\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.token").value("jwt-123"));
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"ada@devopsstore.local\",\"password\":\"StrongPass123!\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.email").value("ada@devopsstore.local"));
+
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .principal(new UsernamePasswordAuthenticationToken("ada@devopsstore.local", null)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("CUSTOMER"));
+    }
+
+    @Test
+    void catalogControllerEndpoints() throws Exception {
+        MockMvc mockMvc = mvc(new CatalogController(catalogService));
+        var cat = new CatalogDtos.CategoryResponse(1L, "Cloud Hardware", "cloud-hardware", "Desc");
+        var prod = new CatalogDtos.ProductResponse(
+                10L, "HW-1", "Node", "Desc", new BigDecimal("499.00"), 10, null, true, 1L, "Cloud Hardware", "cloud-hardware"
+        );
+
+        when(catalogService.listCategories()).thenReturn(List.of(cat));
+        when(catalogService.searchProducts("cloud-hardware", "node", null, null)).thenReturn(List.of(prod));
+        when(catalogService.getProduct(10L)).thenReturn(prod);
+
+        mockMvc.perform(get("/api/v1/categories"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].slug").value("cloud-hardware"));
+
+        mockMvc.perform(get("/api/v1/products").param("category", "cloud-hardware").param("q", "node"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].sku").value("HW-1"));
+
+        mockMvc.perform(get("/api/v1/products/10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Node"));
+    }
+
+    @Test
+    void cartControllerEndpoints() throws Exception {
+        MockMvc mockMvc = mvc(new CartController(cartService));
+        var principal = new UsernamePasswordAuthenticationToken("cust@devopsstore.local", null);
+        var cart = new CartDtos.CartResponse(List.of(), 0, BigDecimal.ZERO);
+
+        when(cartService.getCart("cust@devopsstore.local")).thenReturn(cart);
+        when(cartService.addItem(eq("cust@devopsstore.local"), any())).thenReturn(cart);
+        when(cartService.updateQuantity("cust@devopsstore.local", 5L, 3)).thenReturn(cart);
+        when(cartService.removeItem("cust@devopsstore.local", 5L)).thenReturn(cart);
+
+        mockMvc.perform(get("/api/v1/cart").principal(principal)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/cart/items").principal(principal)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"productId\":10,\"quantity\":1}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(patch("/api/v1/cart/items/5").principal(principal)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quantity\":3}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/cart/items/5").principal(principal)).andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/cart").principal(principal)).andExpect(status().isNoContent());
+        verify(cartService).clearCart("cust@devopsstore.local");
+    }
+
+    @Test
+    void orderAndAdminControllerEndpoints() throws Exception {
+        MockMvc orderMvc = mvc(new OrderController(orderService));
+        MockMvc adminMvc = mvc(new AdminController(catalogService, orderService));
+        var principal = new UsernamePasswordAuthenticationToken("cust@devopsstore.local", null);
+
+        var order = new OrderDtos.OrderResponse(
+                1L, "ORD-AABBCCDD", "cust@devopsstore.local", OrderStatus.PAID,
+                new BigDecimal("68.00"), "123 Cloud Lane", "TRK-11223344",
+                Instant.now(), Instant.now(), List.of()
+        );
+        var prod = new CatalogDtos.ProductResponse(
+                10L, "HW-1", "Node", "Desc", new BigDecimal("499.00"), 15, null, true, 1L, "Cloud Hardware", "cloud-hardware"
+        );
+
+        when(orderService.checkout(eq("cust@devopsstore.local"), any())).thenReturn(order);
+        when(orderService.listMyOrders("cust@devopsstore.local")).thenReturn(List.of(order));
+        when(orderService.trackOrder("cust@devopsstore.local", "ORD-AABBCCDD")).thenReturn(order);
+        when(orderService.listAllOrders()).thenReturn(List.of(order));
+        when(orderService.updateStatus(eq(1L), any())).thenReturn(order);
+        when(catalogService.listAllForAdmin()).thenReturn(List.of(prod));
+        when(catalogService.createProduct(any())).thenReturn(prod);
+        when(catalogService.updateProduct(eq(10L), any())).thenReturn(prod);
+        when(catalogService.updateStock(10L, 25)).thenReturn(prod);
+
+        orderMvc.perform(post("/api/v1/orders/checkout").principal(principal)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"shippingAddress\":\"123 Cloud Lane\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.orderNumber").value("ORD-AABBCCDD"));
+
+        orderMvc.perform(get("/api/v1/orders").principal(principal)).andExpect(status().isOk());
+        orderMvc.perform(get("/api/v1/orders/track/ORD-AABBCCDD").principal(principal)).andExpect(status().isOk());
+
+        adminMvc.perform(get("/api/v1/admin/products")).andExpect(status().isOk());
+        adminMvc.perform(post("/api/v1/admin/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sku\":\"HW-1\",\"name\":\"Node\",\"description\":\"Desc\",\"price\":499.00,\"stockQuantity\":10,\"imageUrl\":null,\"active\":true,\"categoryId\":1}"))
+                .andExpect(status().isCreated());
+        adminMvc.perform(put("/api/v1/admin/products/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sku\":\"HW-1\",\"name\":\"Node\",\"description\":\"Desc\",\"price\":499.00,\"stockQuantity\":10,\"imageUrl\":null,\"active\":true,\"categoryId\":1}"))
+                .andExpect(status().isOk());
+        adminMvc.perform(patch("/api/v1/admin/products/10/stock")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"stockQuantity\":25}"))
+                .andExpect(status().isOk());
+        adminMvc.perform(get("/api/v1/admin/orders")).andExpect(status().isOk());
+        adminMvc.perform(patch("/api/v1/admin/orders/1/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"SHIPPED\",\"trackingNumber\":\"TRK-999\"}"))
+                .andExpect(status().isOk());
+    }
+}
