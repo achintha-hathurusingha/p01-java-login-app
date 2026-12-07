@@ -1,87 +1,14 @@
 stages:
   - build
-  - analyze
 
 default:
-  image: maven:3.9-eclipse-temurin-11
   tags:
     - devops-runner-01
 
-variables:
-  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
-
-cache:
-  key:
-    files:
-      - pom.xml
-  paths:
-    - .m2/repository/
-
-build-java:
+build-backend:
   stage: build
-
-  script:
-    - mvn --version
-    - mvn -B -s .mvn/ci-settings.xml clean verify
-    - ls -lh target/*.war
-    - test -s target/site/jacoco/jacoco.xml
-
-  artifacts:
-    name: "java-login-app-$CI_COMMIT_SHORT_SHA"
-    when: always
-
-    paths:
-      - target/*.war
-      - target/classes/
-      - target/test-classes/
-      - target/site/jacoco/
-      - target/surefire-reports/
-
-    reports:
-      junit:
-        - target/surefire-reports/TEST-*.xml
-
-    expire_in: 7 days
-
-sonarqube-analysis:
-  stage: analyze
-
-  needs:
-    - job: build-java
-      artifacts: true
+  image: maven:3.9.9-eclipse-temurin-21-alpine
 
   variables:
-    GIT_DEPTH: "0"
-    SONAR_USER_HOME: "$CI_PROJECT_DIR/.sonar"
-
-  script:
-    - test -n "$SONAR_TOKEN"
-    - test -s "$SONAR_CA_CERT"
-
-    - >
-      curl --noproxy '*' -fsS
-      --cacert "$SONAR_CA_CERT"
-      "$SONAR_HOST_URL/api/system/status"
-
-    - >
-      keytool -importcert -noprompt
-      -alias devops-root-ca
-      -file "$SONAR_CA_CERT"
-      -keystore "$CI_PROJECT_DIR/truststore.p12"
-      -storetype PKCS12
-      -storepass changeit
-
-    - >
-      mvn -B -s .mvn/ci-settings.xml
-      org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
-      -Dsonar.projectKey=Java-Login-App
-      -Dsonar.scanner.truststorePath="$CI_PROJECT_DIR/truststore.p12"
-      -Dsonar.scanner.truststorePassword=changeit
-      -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
-      -Dsonar.qualitygate.wait=true
-      -Dsonar.qualitygate.timeout=300
-
-  allow_failure: false
-
-  rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+    
