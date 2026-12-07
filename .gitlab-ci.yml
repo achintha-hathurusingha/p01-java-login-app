@@ -1,7 +1,8 @@
 
 stages:
   - build
-  - integration-test
+  - integration
+  - analyze
 
 default:
   tags:
@@ -35,6 +36,7 @@ build-backend:
       - backend/target/classes/
       - backend/target/test-classes/
       - backend/target/site/jacoco/
+      - backend/target/surefire-reports/
     reports:
       junit: backend/target/surefire-reports/TEST-*.xml
     expire_in: 7 days
@@ -54,19 +56,20 @@ build-frontend:
     - cd frontend
     - node --version
     - npm ci --cache .npm --prefer-offline
-    - npx vitest run --reporter=default --reporter=junit --outputFile=test-results/junit.xml
+    - npm run test:coverage -- --reporter=default --reporter=junit --outputFile=test-results/junit.xml
     - npm run build
 
   artifacts:
     when: always
     paths:
       - frontend/dist/
+      - frontend/coverage/
     reports:
       junit: frontend/test-results/junit.xml
     expire_in: 7 days
 
 integration-backend:
-  stage: integration-test
+  stage: integration
   image: maven:3.9.9-eclipse-temurin-21-alpine
 
   services:
@@ -117,3 +120,85 @@ integration-backend:
     reports:
       junit: backend/target/failsafe-reports/TEST-*.xml
     expire_in: 7 days
+
+.sonar-common:
+  stage: analyze
+
+  variables:
+    GIT_DEPTH: "0"
+    SONAR_USER_HOME: "$CI_PROJECT_DIR/.sonar"
+
+  before_script:
+    - test -s "$SONAR_CA_CERT"
+    - test -n "$SONAR_HOST_URL"
+    - mkdir -p "$CI_PROJECT_DIR/.sonar-tls"
+    - rm -f "$CI_PROJECT_DIR/.sonar-tls/truststore.p12"
+    - >
+      keytool -importcert -noprompt
+      -alias devops-root-ca
+      -file "$SONAR_CA_CERT"
+      -keystore "$CI_PROJECT_DIR/.sonar-tls/truststore.p12"
+      -storetype PKCS12
+      -storepass changeit
+
+  allow_failure: false
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+sonar-backend:
+  extends: .sonar-common
+
+  image: maven:3.9.9-eclipse-temurin-21-alpine
+
+  dependencies:
+    - build-backend
+    - integration-backend
+
+  variables:
+    MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+
+  cache:
+    key:
+      files:
+        - backend/pom.xml
+    paths:
+      - .m2/repository/
+
+  script:
+    - test -n "$SONAR_BACKEND_TOKEN"
+    - export SONAR_TOKEN="$SONAR_BACKEND_TOKEN"
+    - cd backend
+    - test -s target/site/jacoco/jacoco.xml
+    - test -s target/site/jacoco-it/jacoco.xml
+    - >
+      mvn -B -s ../.mvn/ci-settings.xml
+      org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
+      -Dsonar.projectKey=modern-store-backend
+      -Dsonar.scanner.truststorePath="$CI_PROJECT_DIR/.sonar-tls/truststore.p12"
+      -Dsonar.scanner.truststorePassword=changeit
+      -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml,target/site/jacoco-it/jacoco.xml
+      -Dsonar.qualitygate.wait=true
+      -Dsonar.qualitygate.timeout=300
+
+sonar-frontend:
+  extends: .sonar-common
+
+  image:
+    name: sonarsource/sonar-scanner-cli:12.4.0.4321_8.4.0
+    entrypoint: [""]
+
+  dependencies:
+    - build-frontend
+
+  script:
+    - test -n "$SONAR_FRONTEND_TOKEN"
+    - export SONAR_TOKEN="$SONAR_FRONTEND_TOKEN"
+    - cd frontend
+    - test -s coverage/lcov.info
+    - >
+      sonar-scanner
+      -Dsonar.scanner.truststorePath="$CI_PROJECT_DIR/.sonar-tls/truststore.p12"
+      -Dsonar.scanner.truststorePassword=changeit
+      -Dsonar.qualitygate.wait=true
+      -Dsonar.qualitygate.timeout=300

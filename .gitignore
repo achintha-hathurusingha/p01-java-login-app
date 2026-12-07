@@ -26,5 +26,6 @@ application-local.properties
 # Frontend & E2E artifacts
 node_modules/
 dist/
+frontend/coverage/
 playwright-report/
 test-results/
