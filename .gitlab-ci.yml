@@ -1,3 +1,4 @@
+
 stages:
   - build
 
@@ -11,4 +12,51 @@ build-backend:
 
   variables:
     MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
-    
+
+  cache:
+    key:
+      files:
+        - backend/pom.xml
+    paths:
+      - .m2/repository/
+
+  script:
+    - cd backend
+    - mvn --version
+    - mvn -B -s ../.mvn/ci-settings.xml clean package
+    - ls -lh target/*.jar
+    - test -s target/site/jacoco/jacoco.xml
+
+  artifacts:
+    when: always
+    paths:
+      - backend/target/*.jar
+      - backend/target/classes/
+      - backend/target/test-classes/
+      - backend/target/site/jacoco/
+    reports:
+      junit: backend/target/surefire-reports/TEST-*.xml
+    expire_in: 7 days
+
+build-frontend:
+  stage: build
+  image: node:24-bookworm-slim
+
+  cache:
+    key:
+      files:
+        - frontend/package-lock.json
+    paths:
+      - frontend/.npm/
+
+  script:
+    - cd frontend
+    - node --version
+    - npm ci --cache .npm --prefer-offline
+    - npm run test:unit
+    - npm run build
+
+  artifacts:
+    paths:
+      - frontend/dist/
+    expire_in: 7 days
