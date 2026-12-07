@@ -13,8 +13,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.testcontainers.mysql.MySQLContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,15 +28,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@Testcontainers
+@Import(StoreFlowIT.LocalMySqlConfig.class)
 class StoreFlowIT {
 
-    @Container
-    @ServiceConnection
-    static MySQLContainer mysql = new MySQLContainer("mysql:8.4")
-            .withDatabaseName("devops_store_test")
-            .withUsername("test_user")
-            .withPassword("test_pass");
+    @TestConfiguration(proxyBeanMethods = false)
+    @ConditionalOnProperty(
+            name = "store.it.external",
+            havingValue = "false",
+            matchIfMissing = true
+    )
+    static class LocalMySqlConfig {
+
+        @Bean
+        @ServiceConnection
+        MySQLContainer mysql() {
+            return new MySQLContainer("mysql:8.4")
+                    .withDatabaseName("devops_store_test")
+                    .withUsername("test_user")
+                    .withPassword("test_pass");
+        }
+    }
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {

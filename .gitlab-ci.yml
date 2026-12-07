@@ -1,6 +1,7 @@
 
 stages:
   - build
+  - integration-test
 
 default:
   tags:
@@ -53,10 +54,66 @@ build-frontend:
     - cd frontend
     - node --version
     - npm ci --cache .npm --prefer-offline
-    - npm run test:unit
+    - npx vitest run --reporter=default --reporter=junit --outputFile=test-results/junit.xml
     - npm run build
 
   artifacts:
+    when: always
     paths:
       - frontend/dist/
+    reports:
+      junit: frontend/test-results/junit.xml
+    expire_in: 7 days
+
+integration-backend:
+  stage: integration-test
+  image: maven:3.9.9-eclipse-temurin-21-alpine
+
+  services:
+    - name: mysql:8.4
+      alias: mysql
+
+  variables:
+    FF_NETWORK_PER_BUILD: "true"
+
+    MYSQL_DATABASE: devops_store_test
+    MYSQL_USER: test_user
+    MYSQL_PASSWORD: test_pass
+    MYSQL_ROOT_PASSWORD: test_root_pass
+
+    STORE_IT_EXTERNAL: "true"
+
+    SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/devops_store_test?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+    SPRING_DATASOURCE_USERNAME: test_user
+    SPRING_DATASOURCE_PASSWORD: test_pass
+    SPRING_FLYWAY_CONNECT_RETRIES: "10"
+
+    MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+
+  dependencies:
+    - build-backend
+
+  cache:
+    key:
+      files:
+        - backend/pom.xml
+    paths:
+      - .m2/repository/
+
+  script:
+    - cd backend
+    - >
+      mvn -B -s ../.mvn/ci-settings.xml
+      jacoco:prepare-agent-integration
+      failsafe:integration-test
+      failsafe:verify
+      jacoco:report-integration
+
+  artifacts:
+    when: always
+    paths:
+      - backend/target/failsafe-reports/
+      - backend/target/site/jacoco-it/
+    reports:
+      junit: backend/target/failsafe-reports/TEST-*.xml
     expire_in: 7 days
