@@ -56,12 +56,27 @@ sonarqube-analysis:
 
   script:
     - test -n "$SONAR_TOKEN"
-    - test -n "$SONAR_HOST_URL"
-    - curl --noproxy '*' -fsS "$SONAR_HOST_URL/api/system/status"
+    - test -s "$SONAR_CA_CERT"
+
+    - >
+      curl --noproxy '*' -fsS
+      --cacert "$SONAR_CA_CERT"
+      "$SONAR_HOST_URL/api/system/status"
+
+    - >
+      keytool -importcert -noprompt
+      -alias devops-root-ca
+      -file "$SONAR_CA_CERT"
+      -keystore "$CI_PROJECT_DIR/truststore.p12"
+      -storetype PKCS12
+      -storepass changeit
+
     - >
       mvn -B -s .mvn/ci-settings.xml
       org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
       -Dsonar.projectKey=Java-Login-App
+      -Dsonar.scanner.truststorePath="$CI_PROJECT_DIR/truststore.p12"
+      -Dsonar.scanner.truststorePassword=changeit
       -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
       -Dsonar.qualitygate.wait=true
       -Dsonar.qualitygate.timeout=300
