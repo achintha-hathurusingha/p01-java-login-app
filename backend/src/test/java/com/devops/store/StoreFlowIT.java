@@ -1,7 +1,11 @@
 package com.devops.store;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,8 +25,10 @@ import org.testcontainers.mysql.MySQLContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -164,5 +170,42 @@ class StoreFlowIT {
                         .content("{\"stockQuantity\":50}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stockQuantity").value(50));
+    }
+
+    @Test
+    void securityControlsEnforceStatelessBearerAuthAndStrictCors() throws Exception {
+        // 1. Unauthenticated protected access is rejected without creating an HttpSession or Set-Cookie
+        MvcResult unauthResult = mockMvc.perform(get("/api/v1/auth/me"))
+                .andExpect(status().is4xxClientError())
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+                .andReturn();
+        assertThat(unauthResult.getRequest().getSession(false)).isNull();
+
+        // 2. HTTP Basic authentication is disabled
+        String basicCreds = Base64.getEncoder()
+                .encodeToString("admin@devopsstore.local:AdminTestPass123!".getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Basic " + basicCreds))
+                .andExpect(status().is4xxClientError());
+
+        // 3. Forged session cookies are ignored (no cookie/session-based auth)
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .cookie(new Cookie("JSESSIONID", "forged-session-id")))
+                .andExpect(status().is4xxClientError());
+
+        // 4. Allowed CORS origin succeeds without Access-Control-Allow-Credentials
+        mockMvc.perform(options("/api/v1/products")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:5173")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:5173"))
+                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS));
+
+        // 5. Untrusted CORS origin is rejected
+        mockMvc.perform(options("/api/v1/products")
+                        .header(HttpHeaders.ORIGIN, "https://evil.example.com")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
     }
 }
