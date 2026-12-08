@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { Search, SlidersHorizontal } from 'lucide-react';
 import { api } from '../api/client';
 import { ProductCard } from '../components/ProductCard';
+import { ProductDetailModal } from '../components/ProductDetailModal';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import type { Category, Product } from '../types';
@@ -203,63 +204,13 @@ export function StorefrontPage() {
         </div>
       )}
 
-      {/* Product Detail Modal */}
-      {detailProduct && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-          onClick={() => setDetailProduct(null)}
-        >
-          <div
-            className="relative w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setDetailProduct(null)}
-              aria-label="Close modal"
-              className="absolute right-3 top-3 rounded-full bg-white/90 p-1.5 text-slate-600 hover:bg-slate-100"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            {detailProduct.imageUrl && (
-              <img
-                src={detailProduct.imageUrl}
-                alt={detailProduct.name}
-                className="h-56 w-full object-cover"
-              />
-            )}
-            <div className="p-6">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span className="font-semibold text-indigo-600">{detailProduct.categoryName}</span>
-                <span className="font-mono">{detailProduct.sku}</span>
-              </div>
-              <h2 className="mt-1 text-xl font-bold text-slate-900">{detailProduct.name}</h2>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">{detailProduct.description}</p>
-              <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
-                <div>
-                  <span className="text-2xl font-bold text-slate-900">
-                    ${detailProduct.price.toFixed(2)}
-                  </span>
-                  <span className="ml-2 text-xs text-slate-500">
-                    ({detailProduct.stockQuantity} available)
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  disabled={detailProduct.stockQuantity <= 0}
-                  onClick={() => {
-                    void handleAddToCart(detailProduct);
-                    setDetailProduct(null);
-                  }}
-                  className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:bg-slate-300"
-                >
-                  Add to Cart
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <ProductDetailModal
+        product={detailProduct}
+        onClose={() => setDetailProduct(null)}
+        onAddToCart={(selected) => {
+          void handleAddToCart(selected);
+        }}
+      />
     </div>
   );
 }
