@@ -16,7 +16,16 @@ Thumbs.db
 # Local secrets & configs (never commit!)
 .env
 .env.*
+!.env.example
 settings.xml
 application-local.properties
 *.pem
 *.key
+*.tfvars
+
+# Frontend & E2E artifacts
+node_modules/
+dist/
+frontend/coverage/
+playwright-report/
+test-results/
