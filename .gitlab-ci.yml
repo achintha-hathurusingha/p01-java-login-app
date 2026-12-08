@@ -174,7 +174,7 @@ sonar-backend:
     - >
       mvn -B -s ../.mvn/ci-settings.xml
       org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
-      -Dsonar.projectKey=modern-store-backend
+      -Dsonar.projectKey=Modern-Store-Backend
       -Dsonar.scanner.truststorePath="$CI_PROJECT_DIR/.sonar-tls/truststore.p12"
       -Dsonar.scanner.truststorePassword=changeit
       -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml,target/site/jacoco-it/jacoco.xml
