@@ -210,21 +210,27 @@ sonar-frontend:
       - .trivycache/
     policy: pull-push
 
+  allow_failure: false
+
   artifacts:
     when: always
     paths:
       - reports/
-    expire_in: 7 days
+    expire_in: 30 days
 
 sca-backend:
   extends: .trivy-common
 
   needs:
-    - build-backend
+    - job: build-backend
+      artifacts: true
 
   script:
     - mkdir -p reports scan-target
     - cp backend/target/modern-devops-store.jar scan-target/
+    - test -s scan-target/modern-devops-store.jar
+
+    # Full vulnerability report
     - >
       trivy rootfs
       --scanners vuln
@@ -232,7 +238,25 @@ sca-backend:
       --format table
       --output reports/backend-vulnerabilities.txt
       scan-target/
+
     - cat reports/backend-vulnerabilities.txt
+
+    # Generate CycloneDX SBOM
+    - >
+      trivy rootfs
+      --format cyclonedx
+      --output reports/backend-sbom.cdx.json
+      scan-target/
+
+    - test -s reports/backend-sbom.cdx.json
+
+    # Enforce vulnerability policy
+    - >
+      trivy rootfs
+      --scanners vuln
+      --severity HIGH,CRITICAL
+      --exit-code 1
+      scan-target/
 
 sca-frontend:
   extends: .trivy-common
@@ -241,14 +265,38 @@ sca-frontend:
 
   script:
     - mkdir -p reports
+    - test -s frontend/package-lock.json
+
+    # Full vulnerability report
     - >
       trivy fs
       --scanners vuln
+      --include-dev-deps
       --exit-code 0
       --format table
       --output reports/frontend-vulnerabilities.txt
       frontend/
+
     - cat reports/frontend-vulnerabilities.txt
+
+    # Generate CycloneDX SBOM
+    - >
+      trivy fs
+      --include-dev-deps
+      --format cyclonedx
+      --output reports/frontend-sbom.cdx.json
+      frontend/
+
+    - test -s reports/frontend-sbom.cdx.json
+
+    # Enforce vulnerability policy
+    - >
+      trivy fs
+      --scanners vuln
+      --include-dev-deps
+      --severity HIGH,CRITICAL
+      --exit-code 1
+      frontend/
 
 publish-backend:
   stage: publish
