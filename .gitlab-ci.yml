@@ -224,7 +224,7 @@ sca-backend:
     - mkdir -p reports scan-target
     - cp backend/target/modern-devops-store.jar scan-target/
     - >
-      trivy fs
+      trivy rootfs
       --scanners vuln
       --exit-code 0
       --format table
