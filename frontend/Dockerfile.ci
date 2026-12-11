@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # Production CI Runtime Image — Modern DevOps Store Frontend
 # Packages the pre-built Vite static bundle (`frontend/dist/`) from `build-frontend`
 # into an unprivileged Nginx runtime without running `npm install` or `npm run build`.

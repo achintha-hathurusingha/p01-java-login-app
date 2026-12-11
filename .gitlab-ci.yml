@@ -410,25 +410,26 @@ package-backend:
     - sha256sum -c images/backend.oci.tar.sha256
 
     - |
-      rm -rf /tmp/backend-oci /tmp/backend-layer
+      rm -rf /tmp/backend-oci /tmp/backend-layer /tmp/backend-layer-entries.txt
       mkdir -p /tmp/backend-oci /tmp/backend-layer
       tar -xf images/backend.oci.tar -C /tmp/backend-oci
       test -s /tmp/backend-oci/oci-layout
       cp /tmp/backend-oci/index.json images/backend-index.json
 
-      manifest_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/backend-index.json | head -n 1 | cut -d: -f2)
+      manifest_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/backend-index.json | sed -n '1p' | cut -d: -f2)
       test -n "$manifest_hash"
       cp "/tmp/backend-oci/blobs/sha256/$manifest_hash" images/backend-manifest.json
 
-      config_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/backend-manifest.json | head -n 1 | cut -d: -f2)
+      config_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/backend-manifest.json | sed -n '1p' | cut -d: -f2)
       test -n "$config_hash"
       cp "/tmp/backend-oci/blobs/sha256/$config_hash" images/backend-config.json
       grep -Eq '"User":[[:space:]]*"10001:10001"' images/backend-config.json
 
       matched_blob=""
-      for layer_hash in $(grep -o 'sha256:[0-9a-f]\{64\}' images/backend-manifest.json | tail -n +2 | cut -d: -f2); do
+      for layer_hash in $(grep -o 'sha256:[0-9a-f]\{64\}' images/backend-manifest.json | sed -n '2,$p' | cut -d: -f2); do
         blob="/tmp/backend-oci/blobs/sha256/$layer_hash"
-        if tar -tzf "$blob" | grep -Eq '^(\./)?app/app\.jar$'; then
+        tar -tzf "$blob" > /tmp/backend-layer-entries.txt
+        if grep -Eq '^(\./)?app/app\.jar$' /tmp/backend-layer-entries.txt; then
           matched_blob="$blob"
         fi
       done
@@ -442,7 +443,7 @@ package-backend:
       echo "Input JAR SHA-256:    $input_sha"
       echo "Packaged JAR SHA-256: $packaged_sha"
       test "$input_sha" = "$packaged_sha"
-      rm -rf /tmp/backend-oci /tmp/backend-layer
+      rm -rf /tmp/backend-oci /tmp/backend-layer /tmp/backend-layer-entries.txt
 
   artifacts:
     when: on_success
@@ -483,25 +484,26 @@ package-frontend:
     - sha256sum -c images/frontend.oci.tar.sha256
 
     - |
-      rm -rf /tmp/frontend-oci /tmp/frontend-layer
+      rm -rf /tmp/frontend-oci /tmp/frontend-layer /tmp/frontend-layer-entries.txt
       mkdir -p /tmp/frontend-oci /tmp/frontend-layer
       tar -xf images/frontend.oci.tar -C /tmp/frontend-oci
       test -s /tmp/frontend-oci/oci-layout
       cp /tmp/frontend-oci/index.json images/frontend-index.json
 
-      manifest_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/frontend-index.json | head -n 1 | cut -d: -f2)
+      manifest_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/frontend-index.json | sed -n '1p' | cut -d: -f2)
       test -n "$manifest_hash"
       cp "/tmp/frontend-oci/blobs/sha256/$manifest_hash" images/frontend-manifest.json
 
-      config_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/frontend-manifest.json | head -n 1 | cut -d: -f2)
+      config_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/frontend-manifest.json | sed -n '1p' | cut -d: -f2)
       test -n "$config_hash"
       cp "/tmp/frontend-oci/blobs/sha256/$config_hash" images/frontend-config.json
       grep -Eq '"User":[[:space:]]*"101:101"' images/frontend-config.json
 
       matched_blob=""
-      for layer_hash in $(grep -o 'sha256:[0-9a-f]\{64\}' images/frontend-manifest.json | tail -n +2 | cut -d: -f2); do
+      for layer_hash in $(grep -o 'sha256:[0-9a-f]\{64\}' images/frontend-manifest.json | sed -n '2,$p' | cut -d: -f2); do
         blob="/tmp/frontend-oci/blobs/sha256/$layer_hash"
-        if tar -tzf "$blob" | grep -Eq '^(\./)?usr/share/nginx/html/index\.html$'; then
+        tar -tzf "$blob" > /tmp/frontend-layer-entries.txt
+        if grep -Eq '^(\./)?usr/share/nginx/html/index\.html$' /tmp/frontend-layer-entries.txt; then
           matched_blob="$blob"
         fi
       done
@@ -512,7 +514,7 @@ package-frontend:
 
       (cd /tmp/frontend-layer/usr/share/nginx/html && find . -type f | LC_ALL=C sort | xargs sha256sum) > images/frontend-packaged-dist.sha256
       diff -u images/frontend-input-dist.sha256 images/frontend-packaged-dist.sha256
-      rm -rf /tmp/frontend-oci /tmp/frontend-layer
+      rm -rf /tmp/frontend-oci /tmp/frontend-layer /tmp/frontend-layer-entries.txt
 
   artifacts:
     when: on_success

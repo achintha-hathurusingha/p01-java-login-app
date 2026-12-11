@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # Production CI Runtime Image — Modern DevOps Store Backend
 # Packages the pre-built Spring Boot JAR from the GitLab CI `build-backend` job
 # without invoking Maven or recompiling source code.
