@@ -78,6 +78,54 @@ build-frontend:
       junit: frontend/test-results/junit.xml
     expire_in: 7 days
 
+buildkit-smoke-test:
+  stage: build
+
+  image:
+    name: moby/buildkit:v0.35.2-rootless
+    entrypoint: [""]
+
+  variables:
+    BUILDKITD_FLAGS: "--oci-worker-no-process-sandbox"
+    XDG_RUNTIME_DIR: "/tmp/buildkit-runtime"
+
+  needs: []
+
+  allow_failure: false
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH'
+
+  script:
+    - id
+    - ls -ld .
+    - buildctl --version
+    - mkdir -p "$XDG_RUNTIME_DIR" smoke-test
+
+    - |
+      cat > smoke-test/Dockerfile <<'EOF'
+      FROM busybox:1.37
+      RUN echo "Rootless BuildKit works" > /hello.txt
+      CMD ["cat", "/hello.txt"]
+      EOF
+
+    - >
+      buildctl-daemonless.sh build
+      --frontend dockerfile.v0
+      --local context=smoke-test
+      --local dockerfile=smoke-test
+      --output type=oci,dest=smoke-image.tar
+
+    - test -s smoke-image.tar
+    - ls -lh smoke-image.tar
+    - tar -tf smoke-image.tar | grep -E '^(oci-layout|index\.json)$'
+    - sha256sum smoke-image.tar
+
+  artifacts:
+    paths:
+      - smoke-image.tar
+    expire_in: 1 day
+
 integration-backend:
   extends: .maven-common
   stage: integration
