@@ -1,5 +1,7 @@
 package com.devops.store.security;
 
+import java.security.SecureRandom;
+import java.util.HexFormat;
 import java.util.Optional;
 
 import com.devops.store.auth.Role;
@@ -28,7 +30,13 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class SecurityComponentsTest {
 
-    private static final String TEST_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static final String TEST_SIGNING_KEY = generateEphemeralTestKey();
+
+    private static String generateEphemeralTestKey() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
+    }
 
     @Mock
     private UserRepository userRepository;
@@ -43,7 +51,7 @@ class SecurityComponentsTest {
         assertThatThrownBy(() -> new JwtService("too-short", 60000))
                 .isInstanceOf(IllegalStateException.class);
 
-        JwtService jwtService = new JwtService(TEST_SECRET, 60000);
+        JwtService jwtService = new JwtService(TEST_SIGNING_KEY, 60000);
         User user = new User();
         ReflectionTestUtils.setField(user, "id", 1L);
         user.setEmail("ada@devopsstore.local");
@@ -54,7 +62,7 @@ class SecurityComponentsTest {
         assertThat(jwtService.extractEmail(token)).isEqualTo("ada@devopsstore.local");
         assertThat(jwtService.isValid("invalid.token.value")).isFalse();
 
-        JwtService expiredService = new JwtService(TEST_SECRET, -1000);
+        JwtService expiredService = new JwtService(TEST_SIGNING_KEY, -1000);
         String expired = expiredService.generateToken(user);
         assertThat(jwtService.isValid(expired)).isFalse();
     }
@@ -81,7 +89,7 @@ class SecurityComponentsTest {
 
     @Test
     void jwtFilterPopulatesSecurityContextForValidBearerToken() throws Exception {
-        JwtService jwtService = new JwtService(TEST_SECRET, 60000);
+        JwtService jwtService = new JwtService(TEST_SIGNING_KEY, 60000);
         User user = new User();
         ReflectionTestUtils.setField(user, "id", 1L);
         user.setEmail("customer@devopsstore.local");
@@ -108,7 +116,7 @@ class SecurityComponentsTest {
 
     @Test
     void jwtFilterIgnoresMissingOrInvalidHeader() throws Exception {
-        JwtService jwtService = new JwtService(TEST_SECRET, 60000);
+        JwtService jwtService = new JwtService(TEST_SIGNING_KEY, 60000);
         CustomUserDetailsService uds = new CustomUserDetailsService(userRepository);
         JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtService, uds);
 
