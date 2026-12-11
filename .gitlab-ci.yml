@@ -1,15 +1,16 @@
-
 stages:
   - build
   - integration
   - analyze
+  - security
 
 default:
   tags:
     - devops-runner-01
+  interruptible: true
+  timeout: 15m
 
-build-backend:
-  stage: build
+.maven-common:
   image: maven:3.9.9-eclipse-temurin-21-alpine
 
   variables:
@@ -21,6 +22,14 @@ build-backend:
         - backend/pom.xml
     paths:
       - .m2/repository/
+    policy: pull
+
+build-backend:
+  extends: .maven-common
+  stage: build
+
+  cache:
+    policy: pull-push
 
   script:
     - cd backend
@@ -32,7 +41,7 @@ build-backend:
   artifacts:
     when: always
     paths:
-      - backend/target/*.jar
+      - backend/target/modern-devops-store.jar
       - backend/target/classes/
       - backend/target/test-classes/
       - backend/target/site/jacoco/
@@ -69,8 +78,11 @@ build-frontend:
     expire_in: 7 days
 
 integration-backend:
+  extends: .maven-common
   stage: integration
-  image: maven:3.9.9-eclipse-temurin-21-alpine
+
+  needs:
+    - build-backend
 
   services:
     - name: mysql:8.4
@@ -90,18 +102,6 @@ integration-backend:
     SPRING_DATASOURCE_USERNAME: test_user
     SPRING_DATASOURCE_PASSWORD: test_pass
     SPRING_FLYWAY_CONNECT_RETRIES: "10"
-
-    MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
-
-  dependencies:
-    - build-backend
-
-  cache:
-    key:
-      files:
-        - backend/pom.xml
-    paths:
-      - .m2/repository/
 
   script:
     - cd backend
@@ -147,23 +147,13 @@ integration-backend:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
 
 sonar-backend:
-  extends: .sonar-common
+  extends:
+    - .maven-common
+    - .sonar-common
 
-  image: maven:3.9.9-eclipse-temurin-21-alpine
-
-  dependencies:
+  needs:
     - build-backend
     - integration-backend
-
-  variables:
-    MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
-
-  cache:
-    key:
-      files:
-        - backend/pom.xml
-    paths:
-      - .m2/repository/
 
   script:
     - test -n "$SONAR_BACKEND_TOKEN"
@@ -188,7 +178,7 @@ sonar-frontend:
     name: sonarsource/sonar-scanner-cli:12.4.0.4321_8.4.0
     entrypoint: [""]
 
-  dependencies:
+  needs:
     - build-frontend
 
   script:
@@ -202,3 +192,58 @@ sonar-frontend:
       -Dsonar.scanner.truststorePassword=changeit
       -Dsonar.qualitygate.wait=true
       -Dsonar.qualitygate.timeout=300
+
+.trivy-common:
+  stage: security
+
+  image:
+    name: aquasec/trivy:0.77.0
+    entrypoint: [""]
+
+  variables:
+    TRIVY_CACHE_DIR: "$CI_PROJECT_DIR/.trivycache"
+
+  cache:
+    key: "trivy-db"
+    paths:
+      - .trivycache/
+
+  artifacts:
+    when: always
+    paths:
+      - reports/
+    expire_in: 7 days
+
+sca-backend:
+  extends: .trivy-common
+
+  needs:
+    - build-backend
+
+  script:
+    - mkdir -p reports scan-target
+    - cp backend/target/modern-devops-store.jar scan-target/
+    - >
+      trivy fs
+      --scanners vuln
+      --exit-code 0
+      --format table
+      --output reports/backend-vulnerabilities.txt
+      scan-target/
+    - cat reports/backend-vulnerabilities.txt
+
+sca-frontend:
+  extends: .trivy-common
+
+  needs: []
+
+  script:
+    - mkdir -p reports
+    - >
+      trivy fs
+      --scanners vuln
+      --exit-code 0
+      --format table
+      --output reports/frontend-vulnerabilities.txt
+      frontend/
+    - cat reports/frontend-vulnerabilities.txt
