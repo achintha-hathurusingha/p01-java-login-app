@@ -3,6 +3,7 @@ stages:
   - integration
   - analyze
   - security
+  - package
   - publish
 
 default:
@@ -353,6 +354,178 @@ secret-detection:
       - reports/gitleaks-dir.json
     expire_in: 30 days
 
+.buildkit-common:
+  stage: package
+
+  tags:
+    - devops-builder-01
+
+  image:
+    name: moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585
+    entrypoint: [""]
+
+  variables:
+    BUILDKITD_FLAGS: "--oci-worker-no-process-sandbox"
+    XDG_RUNTIME_DIR: "/tmp/buildkit-runtime"
+
+  allow_failure: false
+
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+
+  before_script:
+    - id
+    - buildctl --version
+    - grep -E '^(Seccomp|Seccomp_filters|CapEff):' /proc/self/status
+    - grep -Eq '^Seccomp:[[:space:]]+2$' /proc/self/status
+    - test "$(id -u)" -ne 0
+    - test ! -S /var/run/docker.sock
+    - mkdir -p "$XDG_RUNTIME_DIR" images
+    - chmod 700 "$XDG_RUNTIME_DIR"
+
+package-backend:
+  extends: .buildkit-common
+
+  needs:
+    - job: build-backend
+      artifacts: true
+
+  script:
+    - test -s backend/target/modern-devops-store.jar
+    - sha256sum backend/target/modern-devops-store.jar > images/backend-input-jar.sha256
+    - cat images/backend-input-jar.sha256
+
+    - >
+      buildctl-daemonless.sh build
+      --progress plain
+      --frontend dockerfile.v0
+      --local context=backend
+      --local dockerfile=backend
+      --opt filename=Dockerfile.ci
+      --output type=oci,dest=images/backend.oci.tar
+
+    - test -s images/backend.oci.tar
+    - ls -lh images/backend.oci.tar
+    - sha256sum images/backend.oci.tar > images/backend.oci.tar.sha256
+    - sha256sum -c images/backend.oci.tar.sha256
+
+    - |
+      rm -rf /tmp/backend-oci /tmp/backend-layer
+      mkdir -p /tmp/backend-oci /tmp/backend-layer
+      tar -xf images/backend.oci.tar -C /tmp/backend-oci
+      test -s /tmp/backend-oci/oci-layout
+      cp /tmp/backend-oci/index.json images/backend-index.json
+
+      manifest_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/backend-index.json | head -n 1 | cut -d: -f2)
+      test -n "$manifest_hash"
+      cp "/tmp/backend-oci/blobs/sha256/$manifest_hash" images/backend-manifest.json
+
+      config_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/backend-manifest.json | head -n 1 | cut -d: -f2)
+      test -n "$config_hash"
+      cp "/tmp/backend-oci/blobs/sha256/$config_hash" images/backend-config.json
+      grep -Eq '"User":[[:space:]]*"10001:10001"' images/backend-config.json
+
+      matched_blob=""
+      for layer_hash in $(grep -o 'sha256:[0-9a-f]\{64\}' images/backend-manifest.json | tail -n +2 | cut -d: -f2); do
+        blob="/tmp/backend-oci/blobs/sha256/$layer_hash"
+        if tar -tzf "$blob" | grep -Eq '^(\./)?app/app\.jar$'; then
+          matched_blob="$blob"
+        fi
+      done
+
+      test -n "$matched_blob"
+      tar -xzf "$matched_blob" -C /tmp/backend-layer
+      test -s /tmp/backend-layer/app/app.jar
+
+      input_sha=$(awk '{print $1}' images/backend-input-jar.sha256)
+      packaged_sha=$(sha256sum /tmp/backend-layer/app/app.jar | awk '{print $1}')
+      echo "Input JAR SHA-256:    $input_sha"
+      echo "Packaged JAR SHA-256: $packaged_sha"
+      test "$input_sha" = "$packaged_sha"
+      rm -rf /tmp/backend-oci /tmp/backend-layer
+
+  artifacts:
+    when: on_success
+    paths:
+      - images/backend.oci.tar
+      - images/backend.oci.tar.sha256
+      - images/backend-input-jar.sha256
+      - images/backend-index.json
+      - images/backend-manifest.json
+      - images/backend-config.json
+    expire_in: 7 days
+
+package-frontend:
+  extends: .buildkit-common
+
+  needs:
+    - job: build-frontend
+      artifacts: true
+
+  script:
+    - test -s frontend/dist/index.html
+    - (cd frontend/dist && find . -type f | LC_ALL=C sort | xargs sha256sum) > images/frontend-input-dist.sha256
+    - test -s images/frontend-input-dist.sha256
+    - cat images/frontend-input-dist.sha256
+
+    - >
+      buildctl-daemonless.sh build
+      --progress plain
+      --frontend dockerfile.v0
+      --local context=frontend
+      --local dockerfile=frontend
+      --opt filename=Dockerfile.ci
+      --output type=oci,dest=images/frontend.oci.tar
+
+    - test -s images/frontend.oci.tar
+    - ls -lh images/frontend.oci.tar
+    - sha256sum images/frontend.oci.tar > images/frontend.oci.tar.sha256
+    - sha256sum -c images/frontend.oci.tar.sha256
+
+    - |
+      rm -rf /tmp/frontend-oci /tmp/frontend-layer
+      mkdir -p /tmp/frontend-oci /tmp/frontend-layer
+      tar -xf images/frontend.oci.tar -C /tmp/frontend-oci
+      test -s /tmp/frontend-oci/oci-layout
+      cp /tmp/frontend-oci/index.json images/frontend-index.json
+
+      manifest_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/frontend-index.json | head -n 1 | cut -d: -f2)
+      test -n "$manifest_hash"
+      cp "/tmp/frontend-oci/blobs/sha256/$manifest_hash" images/frontend-manifest.json
+
+      config_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' images/frontend-manifest.json | head -n 1 | cut -d: -f2)
+      test -n "$config_hash"
+      cp "/tmp/frontend-oci/blobs/sha256/$config_hash" images/frontend-config.json
+      grep -Eq '"User":[[:space:]]*"101:101"' images/frontend-config.json
+
+      matched_blob=""
+      for layer_hash in $(grep -o 'sha256:[0-9a-f]\{64\}' images/frontend-manifest.json | tail -n +2 | cut -d: -f2); do
+        blob="/tmp/frontend-oci/blobs/sha256/$layer_hash"
+        if tar -tzf "$blob" | grep -Eq '^(\./)?usr/share/nginx/html/index\.html$'; then
+          matched_blob="$blob"
+        fi
+      done
+
+      test -n "$matched_blob"
+      tar -xzf "$matched_blob" -C /tmp/frontend-layer
+      test -s /tmp/frontend-layer/usr/share/nginx/html/index.html
+
+      (cd /tmp/frontend-layer/usr/share/nginx/html && find . -type f | LC_ALL=C sort | xargs sha256sum) > images/frontend-packaged-dist.sha256
+      diff -u images/frontend-input-dist.sha256 images/frontend-packaged-dist.sha256
+      rm -rf /tmp/frontend-oci /tmp/frontend-layer
+
+  artifacts:
+    when: on_success
+    paths:
+      - images/frontend.oci.tar
+      - images/frontend.oci.tar.sha256
+      - images/frontend-input-dist.sha256
+      - images/frontend-packaged-dist.sha256
+      - images/frontend-index.json
+      - images/frontend-manifest.json
+      - images/frontend-config.json
+    expire_in: 7 days
+
 publish-backend:
   stage: publish
 
@@ -372,6 +545,9 @@ publish-backend:
       artifacts: false
 
     - job: secret-detection
+      artifacts: false
+
+    - job: package-backend
       artifacts: false
 
   rules:

@@ -1,0 +1,26 @@
+# Root Docker build context exclusions
+.git
+.gitignore
+.gitlab-ci.yml
+.gitleaksignore
+.mvn
+.m2
+.sonar
+.sonar-tls
+.trivycache
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.tfvars
+reports
+release
+images
+docs
+README.md
+**/node_modules
+**/.npm
+**/coverage
+**/test-results
+**/playwright-report

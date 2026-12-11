@@ -1,0 +1,40 @@
+# syntax=docker/dockerfile:1
+#
+# Production CI Runtime Image — Modern DevOps Store Frontend
+# Packages the pre-built Vite static bundle (`frontend/dist/`) from `build-frontend`
+# into an unprivileged Nginx runtime without running `npm install` or `npm run build`.
+#
+# Runtime routing, non-root permissions & health-check behavior:
+# - Executes as numeric non-root user `101:101` (`nginx`) on unprivileged TCP port 8080.
+# - `nginxinc/nginx-unprivileged` pre-configures `pid /tmp/nginx.pid` and grants UID 101
+#   write access to `/var/cache/nginx` (proxy/client temp dirs) and `/etc/nginx/conf.d`.
+# - Static assets under `/usr/share/nginx/html` are owned by root (0644/0755) so they
+#   remain read-only to the unprivileged Nginx worker processes.
+# - The Vite bundle emits relative `/api/...` paths (`VITE_API_BASE_URL` unset at build).
+# - At container startup, `/docker-entrypoint.d/20-envsubst-on-templates.sh` renders
+#   `/etc/nginx/templates/default.conf.template` -> `/etc/nginx/conf.d/default.conf`,
+#   substituting ONLY `BACKEND_UPSTREAM` (`NGINX_ENVSUBST_FILTER=^BACKEND_UPSTREAM$`,
+#   default `http://backend:8080`) for environment-agnostic staging/production routing.
+# - Exposes `GET /healthz` (`200 ok`) on port 8080 for orchestrator probes (OCI `type=oci`
+#   omits Docker's legacy `HEALTHCHECK` config field).
+
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+
+LABEL org.opencontainers.image.title="modern-devops-store-frontend" \
+      org.opencontainers.image.description="Modern DevOps Store React/Vite unprivileged Nginx runtime image"
+
+ENV BACKEND_UPSTREAM=http://backend:8080 \
+    NGINX_ENVSUBST_FILTER=^BACKEND_UPSTREAM$
+
+USER 0
+RUN rm -rf /usr/share/nginx/html/*
+
+COPY --chmod=0444 nginx.ci.conf.template /etc/nginx/templates/default.conf.template
+COPY dist/ /usr/share/nginx/html/
+
+USER 101:101
+
+EXPOSE 8080
+
+ENTRYPOINT ["/docker-entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]

@@ -1,0 +1,19 @@
+# Frontend development Docker build context exclusions (preserves `docker-compose build`)
+.git
+.gitignore
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.tfvars
+node_modules
+.npm
+coverage
+test-results
+playwright-report
+e2e
+tsconfig.tsbuildinfo
+sonar-project.properties
+Dockerfile*
+*.dockerignore
