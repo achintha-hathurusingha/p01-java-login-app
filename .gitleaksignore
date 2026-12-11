@@ -1,0 +1,3 @@
+# Verified false positive: synthetic repeating hex test fixture ("0123456789abcdef" x 3)
+# introduced in commit dd7c1337 and replaced with an ephemeral runtime key in SecurityComponentsTest.
+dd7c13376dcc9afff2381f2768ed1e7bc02d7c6f0f3c95a617f76cc72d61c094:backend/src/test/java/com/devops/store/security/SecurityComponentsTest.java:generic-api-key:31
