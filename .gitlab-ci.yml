@@ -298,6 +298,61 @@ sca-frontend:
       --exit-code 1
       frontend/
 
+secret-detection:
+  stage: security
+
+  image:
+    name: ghcr.io/gitleaks/gitleaks:v8.30.1
+    entrypoint: [""]
+
+  variables:
+    GIT_DEPTH: "0"
+
+  needs: []
+
+  allow_failure: false
+
+  script:
+    - mkdir -p reports
+    - gitleaks version
+
+    - |
+      git_status=0
+      dir_status=0
+
+      gitleaks git \
+        --log-opts="HEAD" \
+        --redact=100 \
+        --report-format json \
+        --report-path reports/gitleaks-git.json \
+        --exit-code 1 \
+        . || git_status=$?
+
+      gitleaks dir \
+        --redact=100 \
+        --report-format json \
+        --report-path reports/gitleaks-dir.json \
+        --exit-code 1 \
+        . || dir_status=$?
+
+      echo "Git history scan status: $git_status"
+      echo "Directory scan status: $dir_status"
+
+      if [ "$git_status" -ne 0 ] || [ "$dir_status" -ne 0 ]; then
+        echo "Secrets detection gate failed"
+        exit 1
+      fi
+
+      echo "Secrets detection gate passed"
+
+  artifacts:
+    when: always
+    access: maintainer
+    paths:
+      - reports/gitleaks-git.json
+      - reports/gitleaks-dir.json
+    expire_in: 30 days
+
 publish-backend:
   stage: publish
 
@@ -314,6 +369,9 @@ publish-backend:
       artifacts: false
 
     - job: sca-backend
+      artifacts: false
+
+    - job: secret-detection
       artifacts: false
 
   rules:
