@@ -81,6 +81,9 @@ build-frontend:
 buildkit-smoke-test:
   stage: build
 
+  tags:
+    - devops-builder-01
+
   image:
     name: moby/buildkit:v0.35.2-rootless
     entrypoint: [""]
@@ -94,23 +97,29 @@ buildkit-smoke-test:
   allow_failure: false
 
   rules:
-    - if: '$CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH == "feature/rootless-buildkit"'
 
   script:
     - id
     - ls -ld .
     - buildctl --version
+    - grep -E '^(Seccomp|Seccomp_filters|CapEff):' /proc/self/status
+    - test "$(id -u)" -ne 0
+    - test ! -S /var/run/docker.sock
     - mkdir -p "$XDG_RUNTIME_DIR" smoke-test
+    - chmod 700 "$XDG_RUNTIME_DIR"
 
     - |
       cat > smoke-test/Dockerfile <<'EOF'
       FROM busybox:1.37
       RUN echo "Rootless BuildKit works" > /hello.txt
+      RUN cat /hello.txt
       CMD ["cat", "/hello.txt"]
       EOF
 
     - >
       buildctl-daemonless.sh build
+      --progress plain
       --frontend dockerfile.v0
       --local context=smoke-test
       --local dockerfile=smoke-test
@@ -118,12 +127,18 @@ buildkit-smoke-test:
 
     - test -s smoke-image.tar
     - ls -lh smoke-image.tar
-    - tar -tf smoke-image.tar | grep -E '^(oci-layout|index\.json)$'
-    - sha256sum smoke-image.tar
+    - tar -tf smoke-image.tar > smoke-contents.txt
+    - grep -Fx 'oci-layout' smoke-contents.txt
+    - grep -Fx 'index.json' smoke-contents.txt
+    - sha256sum smoke-image.tar > smoke-image.sha256
+    - sha256sum -c smoke-image.sha256
 
   artifacts:
+    when: on_success
     paths:
       - smoke-image.tar
+      - smoke-contents.txt
+      - smoke-image.sha256
     expire_in: 1 day
 
 integration-backend:
