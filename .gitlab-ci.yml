@@ -620,9 +620,9 @@ package-frontend:
       vj="reports/$IMAGE-image-vulnerabilities.json"
       grep -Eq "\"Family\":[[:space:]]*\"$EXPECTED_OS\"" "$vj"
       grep -Eq '"Class":[[:space:]]*"os-pkgs"' "$vj"
-      apk_pkgs=$(grep -c 'pkg:apk/' "$vj" || true)
-      echo "Detected apk package references: $apk_pkgs"
-      test "$apk_pkgs" -ge 5
+      os_pkgs=$(grep -c "pkg:$EXPECTED_OS_PURL/" "$vj" || true)
+      echo "Detected $EXPECTED_OS_PURL package references: $os_pkgs"
+      test "$os_pkgs" -ge 5
       if [ -n "$EXPECT_RUNTIME_TYPE" ]; then
         grep -Eq '"Class":[[:space:]]*"lang-pkgs"' "$vj"
         grep -Eq "\"Type\":[[:space:]]*\"$EXPECT_RUNTIME_TYPE\"" "$vj"
@@ -687,7 +687,8 @@ scan-image-backend:
     IMAGE: backend
     EXPECTED_USER: "10001:10001"
     EXPECTED_TITLE: modern-devops-store-backend
-    EXPECTED_OS: alpine
+    EXPECTED_OS: ubuntu
+    EXPECTED_OS_PURL: deb
     EXPECT_RUNTIME_TYPE: jar
     EXPECT_RUNTIME_PURL: maven
     EXPECT_RUNTIME_MIN: "10"
@@ -704,6 +705,7 @@ scan-image-frontend:
     EXPECTED_USER: "101:101"
     EXPECTED_TITLE: modern-devops-store-frontend
     EXPECTED_OS: alpine
+    EXPECTED_OS_PURL: apk
     EXPECT_RUNTIME_TYPE: ""
     EXPECT_RUNTIME_PURL: ""
     EXPECT_RUNTIME_MIN: "0"
