@@ -23,6 +23,7 @@ compare-base-images:
       trivy --version | tee reports/trivy-version.txt
       # One DB snapshot for every scan below
       trivy image --download-db-only
+      trivy image --download-java-db-only
       cat "$TRIVY_CACHE_DIR/db/metadata.json" | tee reports/trivy-db-metadata.json
       echo
       while IFS='|' read -r name ref; do
