@@ -25,12 +25,22 @@ ENV BACKEND_UPSTREAM=http://backend:8080 \
     NGINX_ENVSUBST_FILTER=^BACKEND_UPSTREAM$
 
 USER 0
+
+# Controlled remediation (approved experiment): upgrade Alpine packages on top of the
+# digest-pinned base so published security fixes are applied before the upstream image is rebuilt.
+# The package job builds with --no-cache and forwards the runner proxy as predefined build args
+# (HTTP_PROXY/HTTPS_PROXY/NO_PROXY), which BuildKit does not store in the image config.
+RUN apk upgrade --no-cache
+
 RUN rm -rf /usr/share/nginx/html/*
 
 COPY --chmod=0444 nginx.ci.conf.template /etc/nginx/templates/default.conf.template
 COPY dist/ /usr/share/nginx/html/
 
 USER 101:101
+
+# Build-time proof that the runtime user is non-root and nginx still starts after the upgrade.
+RUN test "$(id -u)" = "101" && nginx -v
 
 EXPOSE 8080
 

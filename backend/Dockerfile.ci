@@ -26,6 +26,15 @@ FROM eclipse-temurin:21.0.13.1_2-jre-noble@sha256:d8c4be3c3bfbb003cf84ce7ad32dd7
 LABEL org.opencontainers.image.title="modern-devops-store-backend" \
       org.opencontainers.image.description="Modern DevOps Store Spring Boot 4 / Java 21 runtime image"
 
+USER 0
+
+# Controlled remediation (approved experiment): apply published Ubuntu security updates on top of
+# the digest-pinned base (e.g. glibc CVE-2026-136270). The package job builds with --no-cache and
+# forwards the runner proxy as predefined build args (not stored in the image config).
+RUN DEBIAN_FRONTEND=noninteractive apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 appgroup && \
     useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /app --shell /usr/sbin/nologin appuser && \
     mkdir -p /app && \
@@ -36,6 +45,9 @@ WORKDIR /app
 COPY --chmod=0444 target/modern-devops-store.jar /app/app.jar
 
 USER 10001:10001
+
+# Build-time proof that the runtime user is non-root and the JRE still runs after the upgrade.
+RUN test "$(id -u)" = "10001" && java -version
 
 EXPOSE 8080
 
