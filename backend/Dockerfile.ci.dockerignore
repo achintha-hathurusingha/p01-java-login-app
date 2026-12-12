@@ -1,0 +1,5 @@
+# Minimal CI runtime context for backend/Dockerfile.ci: include ONLY the compiled JAR
+*
+!target
+target/*
+!target/modern-devops-store.jar

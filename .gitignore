@@ -29,3 +29,6 @@ dist/
 frontend/coverage/
 playwright-report/
 test-results/
+
+# Local OCI image exports
+images/

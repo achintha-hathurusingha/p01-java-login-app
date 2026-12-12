@@ -1,0 +1,14 @@
+# Backend development Docker build context exclusions (preserves `docker-compose build`)
+.git
+.gitignore
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.tfvars
+.m2
+target/*
+!target/modern-devops-store.jar
+Dockerfile*
+*.dockerignore

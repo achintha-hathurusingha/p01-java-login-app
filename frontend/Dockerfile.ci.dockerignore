@@ -1,0 +1,5 @@
+# Minimal CI runtime context for frontend/Dockerfile.ci: include ONLY Nginx template and dist/
+*
+!nginx.ci.conf.template
+!dist
+!dist/**
