@@ -4,6 +4,7 @@ stages:
   - analyze
   - security
   - package
+  - image-security
   - publish
 
 default:
@@ -527,6 +528,187 @@ package-frontend:
       - images/frontend-manifest.json
       - images/frontend-config.json
     expire_in: 7 days
+
+.scan-image-common:
+  extends: .trivy-common
+  stage: image-security
+
+  variables:
+    TRIVY_CACHE_DIR: "$CI_PROJECT_DIR/.trivycache"
+    TRIVY_NO_PROGRESS: "true"
+    # Report-only until blocking enforcement is approved. Flip to "true" to fail on HIGH/CRITICAL.
+    IMAGE_VULN_ENFORCE: "false"
+
+  # Separate cache per image scanner so concurrent jobs never overwrite each other.
+  cache:
+    key: "trivy-image-$IMAGE"
+    paths:
+      - .trivycache/
+    policy: pull-push
+
+  # Package jobs only exist on protected refs, so scanning must use the same rule.
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+
+  script:
+    - |
+      set -eu
+      T0=$(date +%s)
+      layout="oci-layout/$IMAGE"
+      archive="images/$IMAGE.oci.tar"
+      mkdir -p reports
+
+      echo "== 1. Verify incoming OCI archive checksum"
+      test -s "$archive"
+      sha256sum -c "$archive.sha256"
+      ls -l "$archive"
+
+      echo "== 2. Extract into dedicated OCI layout directory"
+      rm -rf "$layout"
+      mkdir -p "$layout"
+      tar -xf "$archive" -C "$layout"
+
+      echo "== 3. Validate OCI layout, manifest and image identity"
+      test -s "$layout/oci-layout"
+      grep -Eq '"imageLayoutVersion"' "$layout/oci-layout"
+      cmp "$layout/index.json" "images/$IMAGE-index.json"
+
+      manifest_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' "$layout/index.json" | sed -n '1p' | cut -d: -f2)
+      test -n "$manifest_hash"
+      manifest_blob="$layout/blobs/sha256/$manifest_hash"
+      test "$(sha256sum "$manifest_blob" | cut -d' ' -f1)" = "$manifest_hash"
+      cmp "$manifest_blob" "images/$IMAGE-manifest.json"
+
+      config_hash=$(grep -o 'sha256:[0-9a-f]\{64\}' "$manifest_blob" | sed -n '1p' | cut -d: -f2)
+      test -n "$config_hash"
+      config_blob="$layout/blobs/sha256/$config_hash"
+      test "$(sha256sum "$config_blob" | cut -d' ' -f1)" = "$config_hash"
+      cmp "$config_blob" "images/$IMAGE-config.json"
+
+      layer_count=0
+      for layer_hash in $(grep -o 'sha256:[0-9a-f]\{64\}' "$manifest_blob" | sed -n '2,$p' | cut -d: -f2); do
+        test "$(sha256sum "$layout/blobs/sha256/$layer_hash" | cut -d' ' -f1)" = "$layer_hash"
+        layer_count=$((layer_count + 1))
+      done
+      test "$layer_count" -ge 1
+
+      grep -Eq "\"User\":[[:space:]]*\"$EXPECTED_USER\"" "$config_blob"
+      grep -Eq "\"org.opencontainers.image.title\":[[:space:]]*\"$EXPECTED_TITLE\"" "$config_blob"
+      grep -Eq '"os":[[:space:]]*"linux"' "$config_blob"
+
+      {
+        echo "image=$IMAGE"
+        echo "archive_sha256=$(cut -d' ' -f1 "$archive.sha256")"
+        echo "manifest_digest=sha256:$manifest_hash"
+        echo "config_digest=sha256:$config_hash"
+        echo "layers=$layer_count"
+        echo "user=$EXPECTED_USER"
+        echo "pipeline=$CI_PIPELINE_ID"
+        echo "commit=$CI_COMMIT_SHA"
+      } | tee "reports/$IMAGE-image-identity.txt"
+
+      echo "== 4. Full vulnerability scan (JSON is the source of truth)"
+      trivy --version
+      trivy image --input "$layout" \
+        --scanners vuln --list-all-pkgs \
+        --exit-code 0 \
+        --format json --output "reports/$IMAGE-image-vulnerabilities.json"
+      trivy convert --format table \
+        --output "reports/$IMAGE-image-vulnerabilities.txt" \
+        "reports/$IMAGE-image-vulnerabilities.json"
+      cat "reports/$IMAGE-image-vulnerabilities.txt"
+
+      echo "== 5. Scan completeness: OS and runtime packages must be detected"
+      vj="reports/$IMAGE-image-vulnerabilities.json"
+      grep -Eq "\"Family\":[[:space:]]*\"$EXPECTED_OS\"" "$vj"
+      grep -Eq '"Class":[[:space:]]*"os-pkgs"' "$vj"
+      apk_pkgs=$(grep -c 'pkg:apk/' "$vj" || true)
+      echo "Detected apk package references: $apk_pkgs"
+      test "$apk_pkgs" -ge 5
+      if [ -n "$EXPECT_RUNTIME_TYPE" ]; then
+        grep -Eq '"Class":[[:space:]]*"lang-pkgs"' "$vj"
+        grep -Eq "\"Type\":[[:space:]]*\"$EXPECT_RUNTIME_TYPE\"" "$vj"
+        rt_pkgs=$(grep -c "pkg:$EXPECT_RUNTIME_PURL/" "$vj" || true)
+        echo "Detected $EXPECT_RUNTIME_PURL package references: $rt_pkgs"
+        test "$rt_pkgs" -ge "$EXPECT_RUNTIME_MIN"
+      fi
+
+      echo "== 6. CycloneDX container SBOM"
+      trivy image --input "$layout" \
+        --skip-db-update --skip-java-db-update \
+        --format cyclonedx --output "reports/$IMAGE-image-sbom.cdx.json"
+      test -s "reports/$IMAGE-image-sbom.cdx.json"
+      grep -Eq '"bomFormat":[[:space:]]*"CycloneDX"' "reports/$IMAGE-image-sbom.cdx.json"
+
+      echo "== 7. Embedded secret scan (values redacted in output)"
+      secret_status=0
+      trivy image --input "$layout" \
+        --scanners secret \
+        --exit-code 1 \
+        --format json --output "reports/$IMAGE-image-secrets.json" || secret_status=$?
+      trivy convert --format table \
+        --output "reports/$IMAGE-image-secrets.txt" \
+        "reports/$IMAGE-image-secrets.json" || true
+      echo "Secret scan exit status: $secret_status"
+
+      echo "== 8. HIGH/CRITICAL enforcement (IMAGE_VULN_ENFORCE=$IMAGE_VULN_ENFORCE)"
+      vuln_status=0
+      if [ "$IMAGE_VULN_ENFORCE" = "true" ]; then
+        trivy image --input "$layout" \
+          --skip-db-update --skip-java-db-update \
+          --scanners vuln --severity HIGH,CRITICAL \
+          --exit-code 1 || vuln_status=$?
+      else
+        echo "Report-only mode: vulnerability findings do not fail this job."
+      fi
+
+      echo "== Metrics"
+      echo "Scan job body duration: $(( $(date +%s) - T0 ))s"
+      du -sh .trivycache "$archive" reports || true
+
+      if [ "$secret_status" -ne 0 ] || [ "$vuln_status" -ne 0 ]; then
+        echo "Image security gate failed (secrets=$secret_status vulnerabilities=$vuln_status)"
+        exit 1
+      fi
+      echo "Image security gate passed"
+
+  artifacts:
+    when: always
+    paths:
+      - reports/
+    expire_in: 30 days
+
+scan-image-backend:
+  extends: .scan-image-common
+
+  needs:
+    - job: package-backend
+      artifacts: true
+
+  variables:
+    IMAGE: backend
+    EXPECTED_USER: "10001:10001"
+    EXPECTED_TITLE: modern-devops-store-backend
+    EXPECTED_OS: alpine
+    EXPECT_RUNTIME_TYPE: jar
+    EXPECT_RUNTIME_PURL: maven
+    EXPECT_RUNTIME_MIN: "10"
+
+scan-image-frontend:
+  extends: .scan-image-common
+
+  needs:
+    - job: package-frontend
+      artifacts: true
+
+  variables:
+    IMAGE: frontend
+    EXPECTED_USER: "101:101"
+    EXPECTED_TITLE: modern-devops-store-frontend
+    EXPECTED_OS: alpine
+    EXPECT_RUNTIME_TYPE: ""
+    EXPECT_RUNTIME_PURL: ""
+    EXPECT_RUNTIME_MIN: "0"
 
 publish-backend:
   stage: publish
